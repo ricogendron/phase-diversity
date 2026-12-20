@@ -1311,8 +1311,8 @@ class Opticsetup():
         a2_pix = ttf[0] * self.rad2pix
         a3_nmrms = ttf[1] * self.wvl / (2*np.pi) * 1e9
         a3_lD = ttf[1] * 4 / (2*np.pi)
-        a3_m = a3_lD * self.rad2dist
-        a3_pix = a3_m * self.rad2pix
+        a3_m = ttf[1] * self.rad2dist
+        a3_pix = ttf[1] * self.rad2pix
         a4_nmrms = ttf[2] * self.wvl / (2*np.pi) * 1e9
         a4_m = ttf[2] * self.rad2z
         a4_pix = a4_m / self.fratio / self.pixelSize
