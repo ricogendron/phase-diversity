@@ -359,7 +359,7 @@ class Opticsetup():
         if len(defoc_z)==self.nbim:
             self.defoc_z = np.array(defoc_z)
         else:
-            raise ValueError('Number of images ({self.nbim}) does not match number of defocus ({len(defoc_z)}).')
+            raise ValueError(f'Number of images ({self.nbim}) does not match number of defocus ({len(defoc_z)}).')
         
         self.focscale = 1.0
 
