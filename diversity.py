@@ -1161,7 +1161,8 @@ class Opticsetup():
                      estimate_snr=False,
                      saturation_limit=np.inf,
                      verbose=False,
-                     tolerance=1e-5):
+                     tolerance=1e-5,
+                     reuse_amplitude=False):
         """
         Central function to search for the phase modal coefficients leading to
         the series of defocused PSFs that best match the input data. The
@@ -1203,6 +1204,11 @@ class Opticsetup():
                 to False.
             tolerance (float, optional): set the value where lmfit will stop iterating.
                 Defaults to 1e-5.
+            reuse_amplitude (bool, optional): when False, the fit starts from a first
+                guess of the amplitude computed from the total flux of the images. When
+                True, the fit starts from the current value of self.amplitude (e.g. found
+                by a previous search_phase(), or set by the user), provided it has one
+                value per image. Defaults to False.
         Returns:
             None: The function modifies the attributes of the Opticsetup class
                 in place. The best coefficients are stored in the class attributes.
@@ -1238,7 +1244,11 @@ class Opticsetup():
         # pupil).
         tmp = np.sum(self.img, axis=(1,2)) - np.median(self.img, axis=(1,2))*self.Ncrop**2
         tmp = tmp * self.N**2 / np.sum(self.pupillum**2)
-        self.amplitude = np.sqrt(tmp)
+        if reuse_amplitude==True and np.shape(self.amplitude)==(self.nbim,):
+            # keep the current value, e.g. the one found by a previous search_phase()
+            self.amplitude = np.asarray(self.amplitude, dtype=float)
+        else:
+            self.amplitude = np.sqrt(tmp)
         np.set_printoptions(precision=3)
         line('Amplitude 1st guess', self.amplitude, length=20)
         # create the list of coefficients to be fitted

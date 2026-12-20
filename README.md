@@ -370,7 +370,8 @@ fitting. It is invoked as follows:
                            estimate_snr=False,
                            saturation_limit=np.inf,
                            verbose=True,
-                           tolerance=1e-5)
+                           tolerance=1e-5,
+                           reuse_amplitude=False)
 ```
 The user can select which parameters are to be fitted by setting to `True` the
 corresponding flags.
@@ -448,6 +449,14 @@ duplicate search.
 
 12) `tolerance` : float. The minimization stops when `progress < tolerance`. The
     default value is 1e-5.
+
+13) `reuse_amplitude` : bool, False by default. When `False`, the fit starts
+    from a first guess of the amplitude of each image, computed from its total
+    flux. When `True`, the fit starts from the current value of
+    `mysetup.amplitude` (e.g. the one found by a previous call to
+    `mysetup.search_phase()`, or a value set by the user), provided it has one
+    value per image. Note that a fresh setup has `mysetup.amplitude` equal to
+    1.0 for all images, which is usually a poor starting point.
 
 
 
