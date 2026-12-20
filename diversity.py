@@ -57,8 +57,14 @@ def make_modal_basis(x, y, defoc, Jmax):
     nphi = x.size
     P = np.eye(nphi) - np.ones((nphi,nphi))/nphi # piston-removal matrix
     mat = P @ mat @ P
-    # diagonalise the matrix. The eigenvalues are sorted in increasing order
-    s_eig, B = eigsh(mat, k=Jmax)
+    # diagonalise the matrix. The eigenvalues are sorted in increasing order.
+    # A fixed starting vector v0 makes eigsh reproducible (v0=ones would not
+    # do: it is piston, i.e. in the kernel of mat). Two extra modes are
+    # computed so that a pair of degenerate modes straddling Jmax is complete.
+    v0 = np.random.default_rng(0).standard_normal(nphi)
+    k = Jmax+2 if Jmax+2<nphi else Jmax
+    s_eig, B = eigsh(mat, k=k, v0=v0)
+    B = canonical_eigenvectors(s_eig, B)[:,:Jmax]
     B = orthogonalize_basis_wrt_tiptiltdefoc(x, y, defoc, B)
     return B
 
@@ -85,12 +91,56 @@ def make_full_modal_basis(x, y, defoc):
     mat = P @ mat @ P
     # diagonalise the matrix. The eigenvalues are sorted in increasing order
     s_eig, B = np.linalg.eigh(mat)
+    B = canonical_eigenvectors(s_eig, B)
 
     # Here we already have nice modes. But now we will remove the
     # tip-tilt-defoc contribution from all the modes, and put tiptiltdefoc
     # at the beginning of the basis.
     B = orthogonalize_basis_wrt_tiptiltdefoc(x, y, defoc, B)
     return B
+
+def canonical_eigenvectors(s_eig, B, rtol=1e-6):
+    """
+    Make the eigenvectors returned by a diagonalisation independent of the
+    solver internals, so that the modal basis is the same from one call to
+    the next. The order of the modes is unchanged.
+    - Degenerate eigenvalues (e.g. pairs of modes of a circular pupil) define
+      a subspace, inside which the solver returns an arbitrary rotation of the
+      modes. Each such subspace is given a canonical basis: fixed reference
+      vectors are projected onto the subspace, then orthonormalised.
+    - The sign of each mode is set so that its largest coefficient (in
+      absolute value) is positive.
+
+    Args:
+        s_eig (ndarray): eigenvalues, sorted
+        B (ndarray): matrix of the column-vectors of the eigenmodes
+        rtol (float): relative tolerance for 2 eigenvalues to be considered equal
+
+    Returns:
+        2d ndarray: matrix of the column-vectors of the modes
+    """
+    nphi, nmodes = B.shape
+    B = B.copy()
+    s = np.abs(s_eig)
+    floor = 1e-12 * s.max() # eigenvalues close to 0 are compared to this floor
+    same = np.abs(np.diff(s_eig)) <= rtol * np.maximum(np.maximum(s[:-1], s[1:]), floor)
+    i = 0
+    while i<nmodes:
+        j = i+1
+        while j<nmodes and same[j-1]:
+            j += 1
+        if j-i>1:
+            V = B[:, i:j] # orthonormal basis of the degenerate subspace
+            ref = np.random.default_rng(0).standard_normal((nphi, j-i))
+            B[:, i:j], _ = np.linalg.qr(V @ (V.T @ ref))
+        i = j
+    # sign convention. Ties (symmetric pupils) are broken by taking the first
+    # pixel that reaches the max.
+    absB = np.abs(B)
+    imax = np.argmax(absB >= (1-1e-8)*absB.max(axis=0), axis=0)
+    B = B * np.sign(B[imax, np.arange(nmodes)])[None,:]
+    return B
+
 
 def orthogonalize_basis_wrt_tiptiltdefoc(x, y, defoc, B):
     """Author: EG
