@@ -400,8 +400,7 @@ class Opticsetup():
             self.warnings.append(msg)
             if let_me_stop_here(msg, self.interactive, self.assume_yes, 'wavelength'):
                 raise StoppedByUser('Opticsetup creation stopped by the user.')
-        else:
-            self.wvl = wvl # wavelength in [m]
+        self.wvl = wvl # wavelength in [m]
 
         # Pixel size ..............
         if pixelSize>1e-3:
@@ -411,8 +410,7 @@ class Opticsetup():
             self.warnings.append(msg)
             if let_me_stop_here(msg, self.interactive, self.assume_yes, 'pixel_size'):
                 raise StoppedByUser('Opticsetup creation stopped by the user.')
-        else:
-            self.pixelSize = pixelSize # size of pixels in [m]
+        self.pixelSize = pixelSize # size of pixels in [m]
 
         # Check the image sampling ..........
         sampling_factor = self.wvl * self.fratio / self.pixelSize
