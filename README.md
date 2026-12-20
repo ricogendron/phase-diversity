@@ -267,6 +267,18 @@ the experimental images to be processed.
     and `'zonal'`. The default is `Jmax=55`. Change this parameter according to the
     number of coefficients (i.e. spatial frequency) you aim to retrieve.
 
+22) The user can optionally set `interactive=False` (default is `True`). When
+    suspicious parameters are detected (wavelength or pixel size too large,
+    undersampled images, too few or too many degrees of freedom), a warning is
+    printed and, in interactive mode, the user is asked whether to continue
+    `[y/n]`. Without a terminal (e.g. when the code is called from a server or
+    a GUI), use `interactive=False`: no question is asked, see § 23 and the
+    paragraph on warnings below.
+
+23) The user can optionally set `assume_yes=True` (default is `False`). This is
+    only used when `interactive=False`: the warnings are printed, no exception
+    is raised, and the program continues as if the user had answered `y`.
+
 
 An example of use is given below, with a fairly elliptic pupil barred with 2
 spiders:
@@ -310,6 +322,35 @@ plt.imshow( mysetup.pupilmap.T, origin='lower', cmap='gray')
 The pupil with the illumination can be displayed using the following command: 
 ```python
 plt.imshow( mysetup.mappy(mysetup.pupillum).T, origin='lower', cmap='gray')
+```
+
+
+### Warnings, non-interactive mode and exceptions
+
+Every warning met during the creation of the setup is stored (as a text) in
+the list `mysetup.warnings`, whatever the mode, so that a calling program can
+display them.
+
+- In interactive mode (default), answering `n` to the question raises the
+  exception `StoppedByUser`. Previously, the program stopped silently, leaving
+  a half-built object.
+- With `interactive=False` and `assume_yes=False`, the exception
+  `ConfirmationRequired` is raised instead of asking the question. Its message
+  is the full text of the warning, and its attribute `.code` is a short and
+  stable identifier of the warning: `'wavelength'`, `'pixel_size'`,
+  `'shannon'`, `'low_ndof'`, `'high_ndof'` or `'huge_ndof'`.
+- With `interactive=False` and `assume_yes=True`, the program continues.
+
+Example of use from a program with no terminal:
+```python
+import diversity as div
+try:
+    mysetup = div.Opticsetup(img_collection, ..., interactive=False)
+except div.ConfirmationRequired as e:
+    print(e.code, str(e))  # show the warning, and ask the user what to do
+    # if the user wants to go on anyway:
+    mysetup = div.Opticsetup(img_collection, ..., interactive=False, assume_yes=True)
+print(mysetup.warnings)
 ```
 
 

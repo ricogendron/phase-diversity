@@ -13,6 +13,7 @@ try:
     from . import zernike as zer
     from .lmfit_thiebaut import lmfit
     from .utilib import regress, grint, rrint, line, let_me_stop_here
+    from .utilib import ConfirmationRequired, StoppedByUser
     from . import elt_pupil_simplified as eltps
     from .long_messages import msg_high_ndof, msg_low_ndof, msg_huge_ndof
     from .long_messages import msg_limited_zernike_basis, msg_shannon_violated
@@ -21,6 +22,7 @@ except ImportError:
     import zernike as zer
     from lmfit_thiebaut import lmfit
     from utilib import regress, grint, rrint, line, let_me_stop_here
+    from utilib import ConfirmationRequired, StoppedByUser
     import elt_pupil_simplified as eltps
     from long_messages import msg_high_ndof, msg_low_ndof, msg_huge_ndof
     from long_messages import msg_limited_zernike_basis, msg_shannon_violated
@@ -275,7 +277,7 @@ class Opticsetup():
                  spiderAngle, spiderArms, spiderOffset, illum,
                  wvl, fratio, pixelSize, edgeblur_percent,
                  object_fwhm_pix, object_shape='gaussian',
-                 basis='eigen', Jmax=55):
+                 basis='eigen', Jmax=55, interactive=True, assume_yes=False):
         """Author: EG
         Creation of the Opticsetup class.
 
@@ -328,7 +330,20 @@ class Opticsetup():
                                 does not slow down the computation of the phase retrieval, it just takes
                                 more time at initialisation. This variable is only useful when the basis
                                 is 'eigen' or 'zernike', it is ignored otherwise.
+            interactive (bool) : When True (default), the user is asked whether to continue when
+                                suspicious parameters are detected. When False (e.g. when used from a
+                                server, with no terminal), no question is asked: the exception
+                                ConfirmationRequired is raised instead, with the text of the warning.
+                                In both cases, the exception StoppedByUser is raised if the user decides
+                                to stop.
+            assume_yes (bool)  : Only used when interactive is False. When True, the warnings are printed
+                                but no exception is raised, and the program continues as if the user
+                                had answered 'y'. Default is False.
+                                In all cases, the warnings met are stored in the list self.warnings.
         """
+        self.interactive = interactive
+        self.assume_yes = assume_yes
+        self.warnings = [] # text of the warnings met during the initialisation
         # format the images and return a cube
         self.img = check_image_format(img_collection, xc, yc, N) # list of images
         # dimensions of the data cube: nbim=number of defocused images, Ncrop = size of data
@@ -379,30 +394,33 @@ class Opticsetup():
 
         # Wavelength ..............
         if wvl>1e-2:
-            print(f'Your wavelength is very large: {wvl*1e6} microns.')
-            print('This is suspicious. Check your input argument. The expected unit for')
-            print('the wavelength must be meters.')
-            if let_me_stop_here():
-                return
+            msg = (f'Your wavelength is very large: {wvl*1e6} microns.\n'
+                   'This is suspicious. Check your input argument. The expected unit for\n'
+                   'the wavelength must be meters.')
+            self.warnings.append(msg)
+            if let_me_stop_here(msg, self.interactive, self.assume_yes, 'wavelength'):
+                raise StoppedByUser('Opticsetup creation stopped by the user.')
         else:
             self.wvl = wvl # wavelength in [m]
 
         # Pixel size ..............
         if pixelSize>1e-3:
-            print(f'Your pixel size is very large: {pixelSize*1e6} microns.')
-            print('This is suspicious. Check your input argument. The expected unit for')
-            print('the pixel size must be meters.')
-            if let_me_stop_here():
-                return
+            msg = (f'Your pixel size is very large: {pixelSize*1e6} microns.\n'
+                   'This is suspicious. Check your input argument. The expected unit for\n'
+                   'the pixel size must be meters.')
+            self.warnings.append(msg)
+            if let_me_stop_here(msg, self.interactive, self.assume_yes, 'pixel_size'):
+                raise StoppedByUser('Opticsetup creation stopped by the user.')
         else:
             self.pixelSize = pixelSize # size of pixels in [m]
 
         # Check the image sampling ..........
         sampling_factor = self.wvl * self.fratio / self.pixelSize
         if sampling_factor<2.0:
-            print(msg_shannon_violated % (sampling_factor,))
-            if let_me_stop_here():
-                return
+            msg = msg_shannon_violated % (sampling_factor,)
+            self.warnings.append(msg)
+            if let_me_stop_here(msg, self.interactive, self.assume_yes, 'shannon'):
+                raise StoppedByUser('Opticsetup creation stopped by the user.')
 
         # Evaluate the number of pixels required in the pupil diameter to
         # match the plate scale of the images
@@ -438,11 +456,10 @@ class Opticsetup():
         nphi = self.idx[0].size
         line("Number of phase points in the pupil", nphi)
         if nphi<20:
-            print(msg_low_ndof % (nphi, nphi))
-            answer = input('Do you want to continue anyway [y/n] ? ')
-            if answer!='y':
-                rrint('-- PROGRAM STOPS HERE. Bye ! --')
-                return
+            msg = msg_low_ndof % (nphi, nphi)
+            self.warnings.append(msg)
+            if let_me_stop_here(msg, self.interactive, self.assume_yes, 'low_ndof'):
+                raise StoppedByUser('Opticsetup creation stopped by the user.')
 
         # Check that the variable 'basis' is correctly set ...........
         possible_basis = ['eigenfull','eigen','zernike','zonal']
@@ -465,9 +482,10 @@ class Opticsetup():
             # verify that nphi has a "reasonnably small" value.
             if nphi>1500:
                 duration_minutes = np.round(0.2 * (nphi/1000)**2.5, 1)
-                print(msg_high_ndof % (nphi, duration_minutes, nphi)) # big warning message, too many modes !
-                if let_me_stop_here():
-                    return
+                msg = msg_high_ndof % (nphi, duration_minutes, nphi) # big warning message, too many modes !
+                self.warnings.append(msg)
+                if let_me_stop_here(msg, self.interactive, self.assume_yes, 'high_ndof'):
+                    raise StoppedByUser('Opticsetup creation stopped by the user.')
             self.phase_basis = make_full_modal_basis(self.tip, self.tilt, self.defoc) # 3 first modes are tip, tilt and defoc
             self.phase = np.zeros(10)
 
@@ -478,9 +496,10 @@ class Opticsetup():
             # compatible with this kind of computation.
             if nphi>4000:
                 MBytesRAM = int(np.rint(3*8*(nphi/1000)**2))
-                print(msg_huge_ndof % (nphi, MBytesRAM, nphi)) # big warning message, too many modes !
-                if let_me_stop_here():
-                    return
+                msg = msg_huge_ndof % (nphi, MBytesRAM, nphi) # big warning message, too many modes !
+                self.warnings.append(msg)
+                if let_me_stop_here(msg, self.interactive, self.assume_yes, 'huge_ndof'):
+                    raise StoppedByUser('Opticsetup creation stopped by the user.')
             Jmax = np.minimum(Jmax, nphi)
             self.phase_basis = make_modal_basis(self.tip, self.tilt, self.defoc, Jmax) # 3 first modes are tip, tilt and defoc
             self.phase = np.zeros(10)
