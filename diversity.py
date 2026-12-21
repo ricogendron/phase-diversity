@@ -13,6 +13,7 @@ try:
     from . import zernike as zer
     from .lmfit_thiebaut import lmfit
     from .utilib import regress, grint, rrint, line, let_me_stop_here
+    from .utilib import ConfirmationRequired, StoppedByUser
     from . import elt_pupil_simplified as eltps
     from .long_messages import msg_high_ndof, msg_low_ndof, msg_huge_ndof
     from .long_messages import msg_limited_zernike_basis, msg_shannon_violated
@@ -21,6 +22,7 @@ except ImportError:
     import zernike as zer
     from lmfit_thiebaut import lmfit
     from utilib import regress, grint, rrint, line, let_me_stop_here
+    from utilib import ConfirmationRequired, StoppedByUser
     import elt_pupil_simplified as eltps
     from long_messages import msg_high_ndof, msg_low_ndof, msg_huge_ndof
     from long_messages import msg_limited_zernike_basis, msg_shannon_violated
@@ -57,8 +59,14 @@ def make_modal_basis(x, y, defoc, Jmax):
     nphi = x.size
     P = np.eye(nphi) - np.ones((nphi,nphi))/nphi # piston-removal matrix
     mat = P @ mat @ P
-    # diagonalise the matrix. The eigenvalues are sorted in increasing order
-    s_eig, B = eigsh(mat, k=Jmax)
+    # diagonalise the matrix. The eigenvalues are sorted in increasing order.
+    # A fixed starting vector v0 makes eigsh reproducible (v0=ones would not
+    # do: it is piston, i.e. in the kernel of mat). Two extra modes are
+    # computed so that a pair of degenerate modes straddling Jmax is complete.
+    v0 = np.random.default_rng(0).standard_normal(nphi)
+    k = Jmax+2 if Jmax+2<nphi else Jmax
+    s_eig, B = eigsh(mat, k=k, v0=v0)
+    B = canonical_eigenvectors(s_eig, B)[:,:Jmax]
     B = orthogonalize_basis_wrt_tiptiltdefoc(x, y, defoc, B)
     return B
 
@@ -85,12 +93,56 @@ def make_full_modal_basis(x, y, defoc):
     mat = P @ mat @ P
     # diagonalise the matrix. The eigenvalues are sorted in increasing order
     s_eig, B = np.linalg.eigh(mat)
+    B = canonical_eigenvectors(s_eig, B)
 
     # Here we already have nice modes. But now we will remove the
     # tip-tilt-defoc contribution from all the modes, and put tiptiltdefoc
     # at the beginning of the basis.
     B = orthogonalize_basis_wrt_tiptiltdefoc(x, y, defoc, B)
     return B
+
+def canonical_eigenvectors(s_eig, B, rtol=1e-6):
+    """
+    Make the eigenvectors returned by a diagonalisation independent of the
+    solver internals, so that the modal basis is the same from one call to
+    the next. The order of the modes is unchanged.
+    - Degenerate eigenvalues (e.g. pairs of modes of a circular pupil) define
+      a subspace, inside which the solver returns an arbitrary rotation of the
+      modes. Each such subspace is given a canonical basis: fixed reference
+      vectors are projected onto the subspace, then orthonormalised.
+    - The sign of each mode is set so that its largest coefficient (in
+      absolute value) is positive.
+
+    Args:
+        s_eig (ndarray): eigenvalues, sorted
+        B (ndarray): matrix of the column-vectors of the eigenmodes
+        rtol (float): relative tolerance for 2 eigenvalues to be considered equal
+
+    Returns:
+        2d ndarray: matrix of the column-vectors of the modes
+    """
+    nphi, nmodes = B.shape
+    B = B.copy()
+    s = np.abs(s_eig)
+    floor = 1e-12 * s.max() # eigenvalues close to 0 are compared to this floor
+    same = np.abs(np.diff(s_eig)) <= rtol * np.maximum(np.maximum(s[:-1], s[1:]), floor)
+    i = 0
+    while i<nmodes:
+        j = i+1
+        while j<nmodes and same[j-1]:
+            j += 1
+        if j-i>1:
+            V = B[:, i:j] # orthonormal basis of the degenerate subspace
+            ref = np.random.default_rng(0).standard_normal((nphi, j-i))
+            B[:, i:j], _ = np.linalg.qr(V @ (V.T @ ref))
+        i = j
+    # sign convention. Ties (symmetric pupils) are broken by taking the first
+    # pixel that reaches the max.
+    absB = np.abs(B)
+    imax = np.argmax(absB >= (1-1e-8)*absB.max(axis=0), axis=0)
+    B = B * np.sign(B[imax, np.arange(nmodes)])[None,:]
+    return B
+
 
 def orthogonalize_basis_wrt_tiptiltdefoc(x, y, defoc, B):
     """Author: EG
@@ -225,7 +277,7 @@ class Opticsetup():
                  spiderAngle, spiderArms, spiderOffset, illum,
                  wvl, fratio, pixelSize, edgeblur_percent,
                  object_fwhm_pix, object_shape='gaussian',
-                 basis='eigen', Jmax=55):
+                 basis='eigen', Jmax=55, interactive=True, assume_yes=False):
         """Author: EG
         Creation of the Opticsetup class.
 
@@ -278,7 +330,20 @@ class Opticsetup():
                                 does not slow down the computation of the phase retrieval, it just takes
                                 more time at initialisation. This variable is only useful when the basis
                                 is 'eigen' or 'zernike', it is ignored otherwise.
+            interactive (bool) : When True (default), the user is asked whether to continue when
+                                suspicious parameters are detected. When False (e.g. when used from a
+                                server, with no terminal), no question is asked: the exception
+                                ConfirmationRequired is raised instead, with the text of the warning.
+                                In both cases, the exception StoppedByUser is raised if the user decides
+                                to stop.
+            assume_yes (bool)  : Only used when interactive is False. When True, the warnings are printed
+                                but no exception is raised, and the program continues as if the user
+                                had answered 'y'. Default is False.
+                                In all cases, the warnings met are stored in the list self.warnings.
         """
+        self.interactive = interactive
+        self.assume_yes = assume_yes
+        self.warnings = [] # text of the warnings met during the initialisation
         # format the images and return a cube
         self.img = check_image_format(img_collection, xc, yc, N) # list of images
         # dimensions of the data cube: nbim=number of defocused images, Ncrop = size of data
@@ -294,7 +359,7 @@ class Opticsetup():
         if len(defoc_z)==self.nbim:
             self.defoc_z = np.array(defoc_z)
         else:
-            raise ValueError('Number of images ({self.nbim}) does not match number of defocus ({len(defoc_z)}).')
+            raise ValueError(f'Number of images ({self.nbim}) does not match number of defocus ({len(defoc_z)}).')
         
         self.focscale = 1.0
 
@@ -329,30 +394,31 @@ class Opticsetup():
 
         # Wavelength ..............
         if wvl>1e-2:
-            print(f'Your wavelength is very large: {wvl*1e6} microns.')
-            print('This is suspicious. Check your input argument. The expected unit for')
-            print('the wavelength must be meters.')
-            if let_me_stop_here():
-                return
-        else:
-            self.wvl = wvl # wavelength in [m]
+            msg = (f'Your wavelength is very large: {wvl*1e6} microns.\n'
+                   'This is suspicious. Check your input argument. The expected unit for\n'
+                   'the wavelength must be meters.')
+            self.warnings.append(msg)
+            if let_me_stop_here(msg, self.interactive, self.assume_yes, 'wavelength'):
+                raise StoppedByUser('Opticsetup creation stopped by the user.')
+        self.wvl = wvl # wavelength in [m]
 
         # Pixel size ..............
         if pixelSize>1e-3:
-            print(f'Your pixel size is very large: {pixelSize*1e6} microns.')
-            print('This is suspicious. Check your input argument. The expected unit for')
-            print('the pixel size must be meters.')
-            if let_me_stop_here():
-                return
-        else:
-            self.pixelSize = pixelSize # size of pixels in [m]
+            msg = (f'Your pixel size is very large: {pixelSize*1e6} microns.\n'
+                   'This is suspicious. Check your input argument. The expected unit for\n'
+                   'the pixel size must be meters.')
+            self.warnings.append(msg)
+            if let_me_stop_here(msg, self.interactive, self.assume_yes, 'pixel_size'):
+                raise StoppedByUser('Opticsetup creation stopped by the user.')
+        self.pixelSize = pixelSize # size of pixels in [m]
 
         # Check the image sampling ..........
         sampling_factor = self.wvl * self.fratio / self.pixelSize
         if sampling_factor<2.0:
-            print(msg_shannon_violated % (sampling_factor,))
-            if let_me_stop_here():
-                return
+            msg = msg_shannon_violated % (sampling_factor,)
+            self.warnings.append(msg)
+            if let_me_stop_here(msg, self.interactive, self.assume_yes, 'shannon'):
+                raise StoppedByUser('Opticsetup creation stopped by the user.')
 
         # Evaluate the number of pixels required in the pupil diameter to
         # match the plate scale of the images
@@ -388,11 +454,10 @@ class Opticsetup():
         nphi = self.idx[0].size
         line("Number of phase points in the pupil", nphi)
         if nphi<20:
-            print(msg_low_ndof % (nphi, nphi))
-            answer = input('Do you want to continue anyway [y/n] ? ')
-            if answer!='y':
-                rrint('-- PROGRAM STOPS HERE. Bye ! --')
-                return
+            msg = msg_low_ndof % (nphi, nphi)
+            self.warnings.append(msg)
+            if let_me_stop_here(msg, self.interactive, self.assume_yes, 'low_ndof'):
+                raise StoppedByUser('Opticsetup creation stopped by the user.')
 
         # Check that the variable 'basis' is correctly set ...........
         possible_basis = ['eigenfull','eigen','zernike','zonal']
@@ -402,7 +467,7 @@ class Opticsetup():
             for item in possible_basis:
                 print(f"     basis='{item}'")
             print('-- PROGRAM STOPS HERE. Bye ! --')
-            return
+            raise ValueError(f"Improper value '{basis}' was given for the phase basis. Possible values are: {possible_basis}")
         else:
             self.basis_type = basis
 
@@ -415,9 +480,10 @@ class Opticsetup():
             # verify that nphi has a "reasonnably small" value.
             if nphi>1500:
                 duration_minutes = np.round(0.2 * (nphi/1000)**2.5, 1)
-                print(msg_high_ndof % (nphi, duration_minutes, nphi)) # big warning message, too many modes !
-                if let_me_stop_here():
-                    return
+                msg = msg_high_ndof % (nphi, duration_minutes, nphi) # big warning message, too many modes !
+                self.warnings.append(msg)
+                if let_me_stop_here(msg, self.interactive, self.assume_yes, 'high_ndof'):
+                    raise StoppedByUser('Opticsetup creation stopped by the user.')
             self.phase_basis = make_full_modal_basis(self.tip, self.tilt, self.defoc) # 3 first modes are tip, tilt and defoc
             self.phase = np.zeros(10)
 
@@ -428,9 +494,10 @@ class Opticsetup():
             # compatible with this kind of computation.
             if nphi>4000:
                 MBytesRAM = int(np.rint(3*8*(nphi/1000)**2))
-                print(msg_huge_ndof % (nphi, MBytesRAM, nphi)) # big warning message, too many modes !
-                if let_me_stop_here():
-                    return
+                msg = msg_huge_ndof % (nphi, MBytesRAM, nphi) # big warning message, too many modes !
+                self.warnings.append(msg)
+                if let_me_stop_here(msg, self.interactive, self.assume_yes, 'huge_ndof'):
+                    raise StoppedByUser('Opticsetup creation stopped by the user.')
             Jmax = np.minimum(Jmax, nphi)
             self.phase_basis = make_modal_basis(self.tip, self.tilt, self.defoc, Jmax) # 3 first modes are tip, tilt and defoc
             self.phase = np.zeros(10)
@@ -467,7 +534,7 @@ class Opticsetup():
         else:
             print('What the fuck are we doing here ???')
             print('Panic STOP. Exiting right now.')
-            return
+            raise RuntimeError(f"Unexpected value of self.basis_type: '{self.basis_type}'")
 
         # The modes are normalized in a weird way, that depends on the shape of
         # the pupil. Below we search the normalisation factor with the zernike
@@ -482,6 +549,10 @@ class Opticsetup():
 
         self.wrap = []
         self.weight = None
+        # value of the criterion minimised by search_phase() (see lmfit)
+        self.chi2 = None
+        self.nfree = None
+        self.reduced_chi2 = None
 
         # define some useful variables that will be used later in the lmfit
         self.optax_x = np.zeros(self.nbim)
@@ -1092,7 +1163,8 @@ class Opticsetup():
                      estimate_snr=False,
                      saturation_limit=np.inf,
                      verbose=False,
-                     tolerance=1e-5):
+                     tolerance=1e-5,
+                     reuse_amplitude=False):
         """
         Central function to search for the phase modal coefficients leading to
         the series of defocused PSFs that best match the input data. The
@@ -1134,9 +1206,18 @@ class Opticsetup():
                 to False.
             tolerance (float, optional): set the value where lmfit will stop iterating.
                 Defaults to 1e-5.
+            reuse_amplitude (bool, optional): when False, the fit starts from a first
+                guess of the amplitude computed from the total flux of the images. When
+                True, the fit starts from the current value of self.amplitude (e.g. found
+                by a previous search_phase(), or set by the user), provided it has one
+                value per image. Defaults to False.
         Returns:
             None: The function modifies the attributes of the Opticsetup class
                 in place. The best coefficients are stored in the class attributes.
+                The final value of the minimised criterion sum(w*(data-model)**2)
+                is stored in self.chi2, the number of degrees of freedom (number
+                of pixels with non-zero weight minus number of fitted parameters)
+                in self.nfree, and their ratio in self.reduced_chi2.
         
         Developper tips:
         To add a supplementary parameter to the fit, proceed as follows:
@@ -1169,7 +1250,11 @@ class Opticsetup():
         # pupil).
         tmp = np.sum(self.img, axis=(1,2)) - np.median(self.img, axis=(1,2))*self.Ncrop**2
         tmp = tmp * self.N**2 / np.sum(self.pupillum**2)
-        self.amplitude = np.sqrt(tmp)
+        if reuse_amplitude==True and np.shape(self.amplitude)==(self.nbim,):
+            # keep the current value, e.g. the one found by a previous search_phase()
+            self.amplitude = np.asarray(self.amplitude, dtype=float)
+        else:
+            self.amplitude = np.sqrt(tmp)
         np.set_printoptions(precision=3)
         line('Amplitude 1st guess', self.amplitude, length=20)
         # create the list of coefficients to be fitted
@@ -1193,8 +1278,9 @@ class Opticsetup():
         self.discard_saturated_values(saturation_limit)
         # search for the best coefficients using lmfit
         grint('Starting minimisation process:')
-        bestcoeffs = lmfit(compute_psfs, self, coeffs, self.img, w=self.weight,
-                           fit=fit_flag, tol=tolerance, verbose=verbose)
+        bestcoeffs, self.chi2, self.nfree = lmfit(compute_psfs, self, coeffs, self.img, w=self.weight,
+                           fit=fit_flag, tol=tolerance, verbose=verbose, full_output=True)
+        self.reduced_chi2 = self.chi2 / self.nfree
         # decode the coefficients and set/store them in the initial object.
         (self.defoc_z, self.focscale, self.optax_x, self.optax_y, self.amplitude,
         self.background, self.phase, self.illum, self.object_fwhm_pix) = self.decode_coefficients(bestcoeffs)
@@ -1210,6 +1296,10 @@ class Opticsetup():
         line('  background', self.background, length=20)
         line('  illumination', self.illum, length=20)
         line('  object fwhm', self.object_fwhm_pix, f'pixels ({self.object_shape})', length=20)
+        grint('Fit criterion:')
+        line('  chi2', f'{self.chi2:.6g}', length=20)
+        line('  nfree', self.nfree, length=20)
+        line('  reduced chi2', f'{self.reduced_chi2:.6g}', length=20)
 
         # .................................. Do phase statistics
         phi_pupil_nm = self.phase_generator(self.phase) * self.wvl / (2*np.pi) * 1e9
@@ -1242,8 +1332,8 @@ class Opticsetup():
         a2_pix = ttf[0] * self.rad2pix
         a3_nmrms = ttf[1] * self.wvl / (2*np.pi) * 1e9
         a3_lD = ttf[1] * 4 / (2*np.pi)
-        a3_m = a3_lD * self.rad2dist
-        a3_pix = a3_m * self.rad2pix
+        a3_m = ttf[1] * self.rad2dist
+        a3_pix = ttf[1] * self.rad2pix
         a4_nmrms = ttf[2] * self.wvl / (2*np.pi) * 1e9
         a4_m = ttf[2] * self.rad2z
         a4_pix = a4_m / self.fratio / self.pixelSize

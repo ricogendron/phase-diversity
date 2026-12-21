@@ -267,6 +267,18 @@ the experimental images to be processed.
     and `'zonal'`. The default is `Jmax=55`. Change this parameter according to the
     number of coefficients (i.e. spatial frequency) you aim to retrieve.
 
+22) The user can optionally set `interactive=False` (default is `True`). When
+    suspicious parameters are detected (wavelength or pixel size too large,
+    undersampled images, too few or too many degrees of freedom), a warning is
+    printed and, in interactive mode, the user is asked whether to continue
+    `[y/n]`. Without a terminal (e.g. when the code is called from a server or
+    a GUI), use `interactive=False`: no question is asked, see § 23 and the
+    paragraph on warnings below.
+
+23) The user can optionally set `assume_yes=True` (default is `False`). This is
+    only used when `interactive=False`: the warnings are printed, no exception
+    is raised, and the program continues as if the user had answered `y`.
+
 
 An example of use is given below, with a fairly elliptic pupil barred with 2
 spiders:
@@ -313,6 +325,37 @@ plt.imshow( mysetup.mappy(mysetup.pupillum).T, origin='lower', cmap='gray')
 ```
 
 
+### Warnings, non-interactive mode and exceptions
+
+Every warning met during the creation of the setup is stored (as a text) in
+the list `mysetup.warnings`, whatever the mode, so that a calling program can
+display them.
+
+- In interactive mode (default), answering `n` to the question raises the
+  exception `StoppedByUser`. Previously, the program stopped silently, leaving
+  a half-built object.
+- With `interactive=False` and `assume_yes=False`, the exception
+  `ConfirmationRequired` is raised instead of asking the question. Its message
+  is the full text of the warning, and its attribute `.code` is a short and
+  stable identifier of the warning: `'wavelength'`, `'pixel_size'`,
+  `'shannon'`, `'low_ndof'`, `'high_ndof'` or `'huge_ndof'`.
+- With `interactive=False` and `assume_yes=True`, the program continues.
+
+An invalid value of `basis` raises a `ValueError`.
+
+Example of use from a program with no terminal:
+```python
+import diversity as div
+try:
+    mysetup = div.Opticsetup(img_collection, ..., interactive=False)
+except div.ConfirmationRequired as e:
+    print(e.code, str(e))  # show the warning, and ask the user what to do
+    # if the user wants to go on anyway:
+    mysetup = div.Opticsetup(img_collection, ..., interactive=False, assume_yes=True)
+print(mysetup.warnings)
+```
+
+
 ## Searching for the aberration coefficients:
 
 The search_phase() function is the central function to perform phase diversity
@@ -329,7 +372,8 @@ fitting. It is invoked as follows:
                            estimate_snr=False,
                            saturation_limit=np.inf,
                            verbose=True,
-                           tolerance=1e-5)
+                           tolerance=1e-5,
+                           reuse_amplitude=False)
 ```
 The user can select which parameters are to be fitted by setting to `True` the
 corresponding flags.
@@ -408,6 +452,14 @@ duplicate search.
 12) `tolerance` : float. The minimization stops when `progress < tolerance`. The
     default value is 1e-5.
 
+13) `reuse_amplitude` : bool, False by default. When `False`, the fit starts
+    from a first guess of the amplitude of each image, computed from its total
+    flux. When `True`, the fit starts from the current value of
+    `mysetup.amplitude` (e.g. the one found by a previous call to
+    `mysetup.search_phase()`, or a value set by the user), provided it has one
+    value per image. Note that a fresh setup has `mysetup.amplitude` equal to
+    1.0 for all images, which is usually a poor starting point.
+
 
 
 Once executed, the function modifies the attributes of the object, which can be
@@ -422,7 +474,26 @@ accessed using the following commands:
    mysetup.object_fwhm_pix # value of fwhm of the object in pixels
    mysetup.optax_x # position of the optical axis along X in [rad rms of Zernike tip Z_2]
    mysetup.optax_y # position of the optical axis along Y in [rad rms of Zernike tilt Z_3]
+   mysetup.chi2 # final value of the criterion minimised by the fit
+   mysetup.nfree # number of degrees of freedom of the fit
+   mysetup.reduced_chi2 # mysetup.chi2 / mysetup.nfree
 ```
+
+The criterion minimised by the fit is `chi2 = sum(w*(data-model)**2)`, where
+the sum runs over all the pixels of all the images, and `w` is the weight of
+each pixel. When `estimate_snr=False`, `w` equals 1.0 everywhere, and `chi2` is
+the plain sum of the squared differences (in ADU^2). When `estimate_snr=True`,
+`w` is the inverse of the estimated noise variance of each pixel, and `chi2` has
+no unit. The pixels discarded by `saturation_limit` have `w=0.0` and do not
+contribute to `chi2`. The number of degrees of freedom `nfree` is the number of
+pixels with a non-zero weight, minus the number of fitted parameters. The value
+of `reduced_chi2` is the same as the last "Chi2" value printed when
+`verbose=True`. With a correct model and correct noise weights, `reduced_chi2`
+should be close to 1.0. Note however that `estimate_snr=True` has to guess the
+conversion gain of the camera, so that in practice `reduced_chi2` may be far
+from 1.0 even for a good fit. These 3 values are also printed in the summary at
+the end of `search_phase()`. Before the first call to `search_phase()` they are
+set to `None`.
 
 The function `mysetup.search_phase()` starts from a first initial guess of the
 phase. This guess is only made of zeros and has 10 modal terms. It is possible

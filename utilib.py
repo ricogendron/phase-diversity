@@ -88,7 +88,40 @@ def line(msg, val, *args, length=60, getval=False):
         print( chain )
  
     
-def let_me_stop_here():    
+class ConfirmationRequired(Exception):
+    """
+    Raised in non-interactive mode, instead of asking the user whether to
+    continue. The message of the exception is the full text of the warning,
+    and the attribute code is a short, stable identifier of the warning
+    ('wavelength', 'pixel_size', 'shannon', 'low_ndof', 'high_ndof',
+    'huge_ndof').
+    """
+    def __init__(self, msg, code=None):
+        super().__init__(msg)
+        self.code = code
+
+
+class StoppedByUser(Exception):
+    """
+    Raised when the user answers 'n' to the question 'continue anyway ?'.
+    """
+    pass
+
+
+def let_me_stop_here(msg=None, interactive=True, assume_yes=False, code=None):
+    """
+    Print the warning msg (if any) and ask the user whether to continue.
+    When interactive is False, no question is asked: if assume_yes is True the
+    program continues, otherwise the exception ConfirmationRequired is raised
+    with the text of the warning and its code.
+    Returns True if the user wants to stop.
+    """
+    if msg is not None:
+        print(msg)
+    if interactive==False:
+        if assume_yes==True:
+            return False
+        raise ConfirmationRequired(msg, code)
     answer = input('Do you want to continue anyway [y/n] ? ')
     if answer!='y':
         rrint('-- PROGRAM STOPS HERE. Bye ! --')
