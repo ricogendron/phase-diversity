@@ -341,6 +341,8 @@ display them.
   `'shannon'`, `'low_ndof'`, `'high_ndof'` or `'huge_ndof'`.
 - With `interactive=False` and `assume_yes=True`, the program continues.
 
+An invalid value of `basis` raises a `ValueError`.
+
 Example of use from a program with no terminal:
 ```python
 import diversity as div

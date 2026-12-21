@@ -467,7 +467,7 @@ class Opticsetup():
             for item in possible_basis:
                 print(f"     basis='{item}'")
             print('-- PROGRAM STOPS HERE. Bye ! --')
-            return
+            raise ValueError(f"Improper value '{basis}' was given for the phase basis. Possible values are: {possible_basis}")
         else:
             self.basis_type = basis
 
@@ -534,7 +534,7 @@ class Opticsetup():
         else:
             print('What the fuck are we doing here ???')
             print('Panic STOP. Exiting right now.')
-            return
+            raise RuntimeError(f"Unexpected value of self.basis_type: '{self.basis_type}'")
 
         # The modes are normalized in a weird way, that depends on the shape of
         # the pupil. Below we search the normalisation factor with the zernike
