@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "phase-diversity"
+version = "0.1.0"
+description = "Phase retrieval from a series of out-of-focus focal plane images"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Eric Gendron" }]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "matplotlib>=3.6",
+]
+
+[project.urls]
+Repository = "https://github.com/ricogendron/phase-diversity"
+
+# The modules stay at the root of the repository, so that
+# `import diversity as div` keeps working from this folder. Once installed,
+# they live in the `phase_diversity` package:
+#     from phase_diversity import diversity as div
+# (installing them as top-level modules would clash with the unrelated
+# `zernike`, `utilib` and `diversity` packages on PyPI).
+[tool.setuptools]
+package-dir = { "phase_diversity" = "." }
+packages = ["phase_diversity"]
