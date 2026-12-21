@@ -8,12 +8,22 @@ Created on Fri Mar 28 18:08:47 2025
 """
 
 import numpy as np
-import zernike as zer
-from lmfit_thiebaut import lmfit
-from utilib import regress, grint, rrint, line, let_me_stop_here
-import elt_pupil_simplified as eltps
-from long_messages import msg_high_ndof, msg_low_ndof, msg_huge_ndof
-from long_messages import msg_limited_zernike_basis, msg_shannon_violated
+try:
+    # Installed package: from phase_diversity import diversity
+    from . import zernike as zer
+    from .lmfit_thiebaut import lmfit
+    from .utilib import regress, grint, rrint, line, let_me_stop_here
+    from . import elt_pupil_simplified as eltps
+    from .long_messages import msg_high_ndof, msg_low_ndof, msg_huge_ndof
+    from .long_messages import msg_limited_zernike_basis, msg_shannon_violated
+except ImportError:
+    # Run from this folder: import diversity
+    import zernike as zer
+    from lmfit_thiebaut import lmfit
+    from utilib import regress, grint, rrint, line, let_me_stop_here
+    import elt_pupil_simplified as eltps
+    from long_messages import msg_high_ndof, msg_low_ndof, msg_huge_ndof
+    from long_messages import msg_limited_zernike_basis, msg_shannon_violated
 
 import matplotlib.pyplot as plt
 plt.ion() # interactive mode on, no need for plt.show() any more
@@ -1252,7 +1262,7 @@ class Opticsetup():
         interpolation = None
         cmap = 'gray' 
         zone = ((self.N-self.pdiam*1.1)/2, (self.N+self.pdiam*1.1)/2)
-        fig, axes = plt.subplots(2, 2, num=1, figsize=(10, 8))  # nbim rows, 3 columns
+        fig, axes = plt.subplots(2, 2, num=1, figsize=(10, 8), clear=True)  # nbim rows, 3 columns
         # Plot the retrieved phase first
         phase_map = self.mappy(phi_pupil_nm_notilt)
         im = axes[0, 0].imshow(phase_map.T, origin='lower', cmap=cmap, interpolation=interpolation)
@@ -1371,7 +1381,7 @@ def visualize_images(p : Opticsetup, alpha=1.0, satlim=np.inf):
     plt.figure(2)
     plt.clf()
     # Create a nbimx3 grid of subplots
-    fig, axes = plt.subplots(p.nbim, 3, num=2, figsize=(10, 8))  # nbim rows, 3 columns
+    fig, axes = plt.subplots(p.nbim, 3, num=2, figsize=(10, 8), clear=True)  # nbim rows, 3 columns
     for i in range(p.nbim):
         # Plot the PSF in the first column
         axes[i, 0].imshow(xsoft(np.clip(p.img[i]-p.background[i],None,satlim), alpha=alpha), cmap='gray', origin='lower')

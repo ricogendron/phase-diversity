@@ -15,6 +15,35 @@ until the produced images become as close as possible to the user's data, in a
 Levenberg-Marquardt algorithm.
 
 
+# Installation
+
+From PyPI, in the Python environment of your choice (venv, conda, mamba...):
+```bash
+pip install phase-diversity
+```
+From a clone of this repository:
+```bash
+pip install .        # or `pip install -e .` to edit the code in place
+```
+or directly from GitHub:
+```bash
+pip install git+https://github.com/ricogendron/phase-diversity.git
+```
+Once installed, the module is imported from anywhere with
+```python
+from phase_diversity import diversity as div
+```
+Without installing anything, `import diversity as div` still works when Python
+is started from this folder.
+
+## Publishing a new version
+
+1. Set `version` in `pyproject.toml` (e.g. `0.1.1`) and commit.
+2. Tag and push: `git tag v0.1.1 && git push origin v0.1.1`.
+
+The `Release` GitHub workflow then builds the package and publishes it on PyPI.
+
+
 # User manual
 
 The main code is in `diversity.py`, the rest is utilities and libraries.
@@ -23,6 +52,7 @@ Just start with a
 ```python
 import diversity as div
 ```
+(or `from phase_diversity import diversity as div` if the package is installed)
 then create your optical setup (see paragraph below) and then search the phase
 (paragraph after).
 
