@@ -1,0 +1,29 @@
+# Install the package and run a phase retrieval on simulated data, on Linux and
+# macOS, with the oldest and newest supported Python versions.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install .
+      - name: Phase retrieval with the installed package
+        # Run from outside the repository, so that the installed package is used
+        working-directory: ${{ runner.temp }}
+        env:
+          MPLBACKEND: Agg
+        run: python "$GITHUB_WORKSPACE/test/smoke_install.py" < /dev/null

@@ -17,8 +17,11 @@ Levenberg-Marquardt algorithm.
 
 # Installation
 
-From a clone of this repository, in the Python environment of your choice
-(venv, conda, mamba...):
+From PyPI, in the Python environment of your choice (venv, conda, mamba...):
+```bash
+pip install phase-diversity
+```
+From a clone of this repository:
 ```bash
 pip install .        # or `pip install -e .` to edit the code in place
 ```
@@ -32,6 +35,13 @@ from phase_diversity import diversity as div
 ```
 Without installing anything, `import diversity as div` still works when Python
 is started from this folder.
+
+## Publishing a new version
+
+1. Set `version` in `pyproject.toml` (e.g. `0.1.1`) and commit.
+2. Tag and push: `git tag v0.1.1 && git push origin v0.1.1`.
+
+The `Release` GitHub workflow then builds the package and publishes it on PyPI.
 
 
 # User manual
