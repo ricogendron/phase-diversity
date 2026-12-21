@@ -549,6 +549,10 @@ class Opticsetup():
 
         self.wrap = []
         self.weight = None
+        # value of the criterion minimised by search_phase() (see lmfit)
+        self.chi2 = None
+        self.nfree = None
+        self.reduced_chi2 = None
 
         # define some useful variables that will be used later in the lmfit
         self.optax_x = np.zeros(self.nbim)
@@ -1210,6 +1214,10 @@ class Opticsetup():
         Returns:
             None: The function modifies the attributes of the Opticsetup class
                 in place. The best coefficients are stored in the class attributes.
+                The final value of the minimised criterion sum(w*(data-model)**2)
+                is stored in self.chi2, the number of degrees of freedom (number
+                of pixels with non-zero weight minus number of fitted parameters)
+                in self.nfree, and their ratio in self.reduced_chi2.
         
         Developper tips:
         To add a supplementary parameter to the fit, proceed as follows:
@@ -1270,8 +1278,9 @@ class Opticsetup():
         self.discard_saturated_values(saturation_limit)
         # search for the best coefficients using lmfit
         grint('Starting minimisation process:')
-        bestcoeffs = lmfit(compute_psfs, self, coeffs, self.img, w=self.weight,
-                           fit=fit_flag, tol=tolerance, verbose=verbose)
+        bestcoeffs, self.chi2, self.nfree = lmfit(compute_psfs, self, coeffs, self.img, w=self.weight,
+                           fit=fit_flag, tol=tolerance, verbose=verbose, full_output=True)
+        self.reduced_chi2 = self.chi2 / self.nfree
         # decode the coefficients and set/store them in the initial object.
         (self.defoc_z, self.focscale, self.optax_x, self.optax_y, self.amplitude,
         self.background, self.phase, self.illum, self.object_fwhm_pix) = self.decode_coefficients(bestcoeffs)
@@ -1287,6 +1296,10 @@ class Opticsetup():
         line('  background', self.background, length=20)
         line('  illumination', self.illum, length=20)
         line('  object fwhm', self.object_fwhm_pix, f'pixels ({self.object_shape})', length=20)
+        grint('Fit criterion:')
+        line('  chi2', f'{self.chi2:.6g}', length=20)
+        line('  nfree', self.nfree, length=20)
+        line('  reduced chi2', f'{self.reduced_chi2:.6g}', length=20)
 
         # .................................. Do phase statistics
         phi_pupil_nm = self.phase_generator(self.phase) * self.wvl / (2*np.pi) * 1e9

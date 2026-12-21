@@ -474,7 +474,26 @@ accessed using the following commands:
    mysetup.object_fwhm_pix # value of fwhm of the object in pixels
    mysetup.optax_x # position of the optical axis along X in [rad rms of Zernike tip Z_2]
    mysetup.optax_y # position of the optical axis along Y in [rad rms of Zernike tilt Z_3]
+   mysetup.chi2 # final value of the criterion minimised by the fit
+   mysetup.nfree # number of degrees of freedom of the fit
+   mysetup.reduced_chi2 # mysetup.chi2 / mysetup.nfree
 ```
+
+The criterion minimised by the fit is `chi2 = sum(w*(data-model)**2)`, where
+the sum runs over all the pixels of all the images, and `w` is the weight of
+each pixel. When `estimate_snr=False`, `w` equals 1.0 everywhere, and `chi2` is
+the plain sum of the squared differences (in ADU^2). When `estimate_snr=True`,
+`w` is the inverse of the estimated noise variance of each pixel, and `chi2` has
+no unit. The pixels discarded by `saturation_limit` have `w=0.0` and do not
+contribute to `chi2`. The number of degrees of freedom `nfree` is the number of
+pixels with a non-zero weight, minus the number of fitted parameters. The value
+of `reduced_chi2` is the same as the last "Chi2" value printed when
+`verbose=True`. With a correct model and correct noise weights, `reduced_chi2`
+should be close to 1.0. Note however that `estimate_snr=True` has to guess the
+conversion gain of the camera, so that in practice `reduced_chi2` may be far
+from 1.0 even for a good fit. These 3 values are also printed in the summary at
+the end of `search_phase()`. Before the first call to `search_phase()` they are
+set to `None`.
 
 The function `mysetup.search_phase()` starts from a first initial guess of the
 phase. This guess is only made of zeros and has 10 modal terms. It is possible
