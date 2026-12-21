@@ -99,6 +99,12 @@ import numpy as np
           standard  deviation  of  parameters  (by default  no Monte  Carlo
       simulations are undergone).  May spend a lot of time if you use a
       large number; but should not be too small!
+     FULL_OUTPUT: If set to True, the python function returns the tuple
+          (A, CHI2, NFREE) instead of A alone. CHI2 is the last best error
+          value CHI2=sum(W*(F(X,A)-Y)^2), i.e. the criterion minimised by the
+          fit, and NFREE is the number of degrees of freedom (number of data
+          points with non-zero weight minus number of fitted parameters).
+          Default = False.
 
    GLOBAL VARIABLES:
      None.
@@ -204,7 +210,8 @@ import numpy as np
 """
 
 def lmfit(fmodel, x, coeffs, data, w=None, fit=None, correl=None, stdev=0, gain=10, tol=1e-7,
-          deriv=False, itmax=100, llambda=1e-3, eps=1e-6, monte_carlo=False, verbose=False):
+          deriv=False, itmax=100, llambda=1e-3, eps=1e-6, monte_carlo=False, verbose=False,
+          full_output=False):
     # Formatting of input data
     a = np.array(coeffs).astype(float)
     na = a.size
@@ -302,6 +309,8 @@ def lmfit(fmodel, x, coeffs, data, w=None, fit=None, correl=None, stdev=0, gain=
             if all( anew==a ):
                 # No change in parameters. 
                 print(warn, "making no progress.")
+                if full_output==True:
+                    return a, chi2, nfree
                 return a
         
         a = anew.copy()
@@ -316,6 +325,8 @@ def lmfit(fmodel, x, coeffs, data, w=None, fit=None, correl=None, stdev=0, gain=
         if niter >= itmax:
             print(warn + "reached maximum number of iterations (%d)." % itmax)
             break
+    if full_output==True:
+        return a, chi2new, nfree
     return a
 
 
